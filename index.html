@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>학성고 33기 동문회 모임 캘린더</title>
+<meta name="description" content="학성고 33기 동문회 일정 관리, 참석 확인, 공지사항을 한곳에서">
+<meta property="og:title" content="학성고 33기 동문회 모임 캘린더">
+<meta property="og:description" content="동문 모임 일정 확인하고 참석 등록하세요!">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0f172a">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📅</text></svg>">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;overflow-x:hidden}
+  @keyframes mFade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes mSlide{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes mScale{from{opacity:0;transform:scale(.93)}to{opacity:1;transform:scale(1)}}
+  @keyframes mToast{0%{opacity:0;transform:translateX(-50%) translateY(16px)}10%{opacity:1;transform:translateX(-50%) translateY(0)}85%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-8px)}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .m-fade{animation:mFade .3s ease-out}.m-slide{animation:mSlide .35s ease-out}.m-scale{animation:mScale .25s ease-out}
+  .m-card{transition:transform .2s,box-shadow .2s}.m-card:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,0,0,.12)}
+  .m-btn:active{transform:scale(.96)}.m-spin{animation:spin 1s linear infinite}
+  input:focus,textarea:focus{border-color:#3b82f6 !important;box-shadow:0 0 0 2px rgba(59,130,246,.2)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+// ══════════════════════════════════════════════════════
+// 학성고 33기 동문회 모임 캘린더 v4.0 — Supabase Realtime
+// ══════════════════════════════════════════════════════
+const{useState,useEffect,useCallback,useRef,useMemo}=React;
+const SB_URL="https://olzrhhoadzvqxtirmuch.supabase.co";
+const SB_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9senJoaG9hZHp2cXh0aXJtdWNoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0ODYxMTAsImV4cCI6MjA5MTA2MjExMH0.QVOV9a8XYm5AP8HxpuuQ9eI1Qa80XgUFrgpCHt-jlmQ";
+
+// ── Supabase REST Client ──
+class SB{
+  constructor(u,k){this.u=u;this.h={apikey:k,Authorization:`Bearer ${k}`,"Content-Type":"application/json",Prefer:"return=representation"};this.ws=null;this.wr=0;}
+  async q(t,{m="GET",f="",b,s=false,up=false}={}){
+    const h={...this.h};if(up)h.Prefer="return=representation,resolution=merge-duplicates";
+    try{const r=await fetch(`${this.u}/rest/v1/${t}${f?`?${f}`:""}`,{method:m,headers:h,body:b?JSON.stringify(b):undefined});
+    if(!r.ok)return s?null:[];if(m==="DELETE"&&r.status===204)return[];const d=await r.json();return s?(Array.isArray(d)?d[0]:d):d;}catch(e){console.error(e);return s?null:[];}
+  }
+  sel(t,f=""){return this.q(t,{f:f+"&order=created_at.asc"})}
+  selD(t,f="",c="created_at"){return this.q(t,{f:f+`&order=${c}.desc&limit=10`})}
+  ins(t,b){return this.q(t,{m:"POST",b})}
+  ups(t,b){return this.q(t,{m:"POST",b,up:true})}
+  upd(t,b,f){return this.q(t,{m:"PATCH",b,f})}
+  del(t,f){return this.q(t,{m:"DELETE",f})}
+  rt(cb){
+    if(this.ws)return;const wu=this.u.replace("https://","wss://").replace("http://","ws://");
+    this.ws=new WebSocket(`${wu}/realtime/v1/websocket?apikey=${SB_KEY}&vsn=1.0.0`);
+    this.ws.onopen=()=>{this._hb=setInterval(()=>{if(this.ws?.readyState===1)this.ws.send(JSON.stringify({topic:"phoenix",event:"heartbeat",payload:{},ref:String(++this.wr)}))},30000);
+    ["events","rsvps","comments","notices","memos","contacts","activity_log"].forEach(t=>{this.ws.send(JSON.stringify({topic:`realtime:public:${t}`,event:"phx_join",payload:{config:{broadcast:{self:false},presence:{key:""},postgres_changes:[{event:"*",schema:"public",table:t}]}},ref:String(++this.wr)}))})};
+    this.ws.onmessage=m=>{try{const d=JSON.parse(m.data);if(d.event==="postgres_changes")cb(d.payload)}catch{}};
+    this.ws.onclose=()=>{clearInterval(this._hb);this.ws=null;setTimeout(()=>this.rt(cb),3000)};
+  }
+  dc(){clearInterval(this._hb);if(this.ws){this.ws.close();this.ws=null;}}
+}
+const sb=new SB(SB_URL,SB_KEY);
+
+// ── 유틸 ──
+const uid=()=>crypto.randomUUID?.()??Math.random().toString(36).slice(2,10);
+const pad=n=>String(n).padStart(2,"0");
+const fmtD=d=>{const t=new Date(d),w=["일","월","화","수","목","금","토"];return`${t.getFullYear()}년 ${t.getMonth()+1}월 ${t.getDate()}일 (${w[t.getDay()]})`};
+const fmtT=t=>t?t.slice(0,5):"";
+const relT=ts=>{const d=Date.now()-new Date(ts).getTime();if(d<6e4)return"방금";if(d<36e5)return`${Math.floor(d/6e4)}분 전`;if(d<864e5)return`${Math.floor(d/36e5)}시간 전`;return`${Math.floor(d/864e5)}일 전`};
+const dDay=ds=>{const a=new Date;a.setHours(0,0,0,0);const b=new Date(ds);b.setHours(0,0,0,0);return Math.ceil((b-a)/864e5)};
+const dDB=ds=>{const d=dDay(ds);if(d<0)return{t:"종료",c:"#6b7280",b:"#f3f4f6"};if(d===0)return{t:"D-Day",c:"#fff",b:"#ef4444"};if(d<=3)return{t:`D-${d}`,c:"#fff",b:"#ef4444"};return{t:`D-${d}`,c:"#374151",b:"#e5e7eb"}};
+const today=()=>new Date().toISOString().split("T")[0];
+const compress=(f,mw=800,q=.6)=>new Promise(r=>{const rd=new FileReader;rd.onload=e=>{const i=new Image;i.onload=()=>{const c=document.createElement("canvas");let w=i.width,h=i.height;if(w>mw){h=(mw/w)*h;w=mw}c.width=w;c.height=h;c.getContext("2d").drawImage(i,0,0,w,h);r(c.toDataURL("image/jpeg",q))};i.src=e.target.result};rd.readAsDataURL(f)});
+
+// ── 테마 ──
+const TH={
+  d:{bg:"#0f172a",sf:"#1e293b",cd:"#1e293b",cb:"#334155",p:"#3b82f6",ac:"#f59e0b",dn:"#ef4444",sc:"#22c55e",tx:"#f1f5f9",ts:"#94a3b8",tm:"#64748b",bd:"#334155",su:"#f87171",sa:"#60a5fa",td:"#3b82f6",ib:"#1e293b",mb:"rgba(0,0,0,.7)"},
+  l:{bg:"#f8fafc",sf:"#ffffff",cd:"#ffffff",cb:"#e2e8f0",p:"#3b82f6",ac:"#f59e0b",dn:"#ef4444",sc:"#22c55e",tx:"#1e293b",ts:"#475569",tm:"#94a3b8",bd:"#e2e8f0",su:"#ef4444",sa:"#3b82f6",td:"#3b82f6",ib:"#f8fafc",mb:"rgba(0,0,0,.4)"}
+};
+
+function App(){
+  const[ev,sEv]=useState([]);const[rv,sRv]=useState([]);const[cm,sCm]=useState([]);const[nt,sNt]=useState([]);const[mm,sMm]=useState([]);const[ct,sCt]=useState([]);const[lg,sLg]=useState([]);const[ap,sAp]=useState("");
+  const[ld,sLd]=useState(true);const[ia,sIa]=useState(false);const[dk,sDk]=useState(true);const[sn,sSn]=useState(()=>{try{return localStorage.getItem("moim-sn")||""}catch{return""}});
+  const[vw,sVw]=useState("calendar");const[pv,sPv]=useState("calendar");const[sei,sSei]=useState(null);
+  const[cM,sCM]=useState(()=>{const n=new Date;return{y:n.getFullYear(),m:n.getMonth()}});
+  const[sN,sSN]=useState(-1);const[sA,sSA]=useState(true);const[eE,sEE]=useState(null);const[eN,sEN]=useState(null);
+  const[sPM,sSPM]=useState(false);const[sPC,sSPC]=useState(false);const[pi,sPi]=useState("");
+  const[tt,sTt]=useState("");const[sq,sSq]=useState("");const[vk,sVk]=useState(0);const[cn,sCn]=useState(false);
+
+  const t=dk?TH.d:TH.l;
+  const toast=m=>{sTt(m);setTimeout(()=>sTt(""),2500)};
+  const nav=(v,id)=>{sPv(vw);sVw(v);if(id)sSei(id);sVk(k=>k+1)};
+  useEffect(()=>{try{localStorage.setItem("moim-sn",sn)}catch{}},[sn]);
+
+  const fetchAll=useCallback(async()=>{
+    const[e,r,c,n,m,ct2,l,s]=await Promise.all([sb.sel("events"),sb.sel("rsvps"),sb.sel("comments"),sb.sel("notices"),sb.sel("memos"),sb.sel("contacts"),sb.selD("activity_log"),sb.q("app_settings",{f:"key=eq.admin_pin",s:true})]);
+    sEv(e);sRv(r);sCm(c);sNt(n);sMm(m);sCt(ct2);sLg(l);sAp(s?.value||"");sLd(false);
+  },[]);
+
+  useEffect(()=>{fetchAll();sb.rt(()=>{fetchAll();sCn(true)});sCn(true);return()=>sb.dc()},[fetchAll]);
+
+  const mk=`${cM.y}-${pad(cM.m+1)}`;const td=today();
+  const evD=useCallback(e=>{const er=rv.filter(r=>r.event_id===e.id);const ec=cm.filter(c=>c.target_type==="event"&&c.target_id===e.id);return{...e,parts:er,comments:ec}},[rv,cm]);
+  const selEv=useMemo(()=>{const e=ev.find(e=>e.id===sei);return e?evD(e):null},[ev,sei,evD]);
+  const upEv=useMemo(()=>[...ev].filter(e=>e.date>=td).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,5),[ev,td]);
+  const stats=useMemo(()=>({tt:ev.length,up:ev.filter(e=>e.date>=td).length,ty:rv.filter(r=>r.status==="yes").length,tn:rv.filter(r=>r.status==="no").length}),[ev,rv,td]);
+  const sRes=useMemo(()=>{if(!sq.trim())return{e:[],n:[]};const q=sq.toLowerCase();return{e:ev.filter(e=>e.title?.toLowerCase().includes(q)||e.location?.toLowerCase().includes(q)||e.description?.toLowerCase().includes(q)),n:nt.filter(n=>n.title?.toLowerCase().includes(q)||n.content?.toLowerCase().includes(q))}},[sq,ev,nt]);
+  const cDays=useMemo(()=>{const{y,m}=cM;const f=new Date(y,m,1),l=new Date(y,m+1,0);const d=[];for(let i=0;i<f.getDay();i++)d.push(null);for(let i=1;i<=l.getDate();i++)d.push(i);return d},[cM]);
+  const curMemo=useMemo(()=>mm.find(m=>m.month_key===mk),[mm,mk]);
+
+  const addLog=async m=>{await sb.ins("activity_log",{message:m})};
+  const doRSVP=async(eid,nm,st)=>{if(!nm.trim()){toast("이름을 입력해주세요");return}sSn(nm.trim());const e=ev.find(e=>e.id===eid);if(e?.deadline&&new Date(e.deadline)<new Date(td)){toast("등록 마감");return}const yc=rv.filter(r=>r.event_id===eid&&r.status==="yes").length;if(st==="yes"&&e?.max_people&&yc>=e.max_people){const ex=rv.find(r=>r.event_id===eid&&r.name===nm.trim());if(!ex||ex.status!=="yes"){toast("정원 마감");return}}await sb.ups("rsvps",{event_id:eid,name:nm.trim(),status:st,created_at:new Date().toISOString()});await addLog(`${nm.trim()}님 ${st==="yes"?"참석":"불참"}`);toast(st==="yes"?"참석 등록!":"불참 등록!");fetchAll()};
+  const addCmt=async(tp,tid,nm,tx)=>{if(!nm.trim()||!tx.trim()){toast("이름과 내용 입력");return}sSn(nm.trim());await sb.ins("comments",{target_type:tp,target_id:tid,name:nm.trim(),text:tx.trim()});toast("댓글 등록!");fetchAll()};
+  const delCmt=async id=>{if(!ia)return;await sb.del("comments",`id=eq.${id}`);toast("삭제");fetchAll()};
+  const saveEv=async f=>{const b={id:f.id,title:f.title,date:f.date,time:f.time||"19:00",location:f.location||"",description:f.description||"",img_data:f.img_data||"",img_url:f.img_url||"",deadline:f.deadline||null,max_people:f.max_people||30,updated_at:new Date().toISOString()};const ex=ev.find(e=>e.id===f.id);if(ex){await sb.upd("events",b,`id=eq.${f.id}`);await addLog(`수정: ${f.title}`)}else{b.created_at=new Date().toISOString();await sb.ins("events",b);await addLog(`새 일정: ${f.title}`)}sEE(null);toast("저장!");fetchAll()};
+  const delEv=async id=>{const e=ev.find(e=>e.id===id);await sb.del("events",`id=eq.${id}`);await addLog(`삭제: ${e?.title}`);nav("calendar");toast("삭제");fetchAll()};
+  const saveNt=async f=>{const b={id:f.id,title:f.title,content:f.content||"",updated_at:new Date().toISOString()};const ex=nt.find(n=>n.id===f.id);if(ex){await sb.upd("notices",b,`id=eq.${f.id}`)}else{if(nt.length>=3){toast("공지 최대 3개");return}b.created_at=new Date().toISOString();await sb.ins("notices",b)}sEN(null);await addLog("공지 저장");toast("저장!");fetchAll()};
+  const delNt=async id=>{await sb.del("notices",`id=eq.${id}`);await addLog("공지 삭제");toast("삭제");fetchAll()};
+  const saveMemo=async tx=>{await sb.ups("memos",{month_key:mk,content:tx,updated_at:new Date().toISOString()});await addLog(`${mk} 메모`);toast("저장!");fetchAll()};
+  const imgUp=async(eid,f)=>{const c=await compress(f);await sb.upd("events",{img_data:c},`id=eq.${eid}`);toast("업로드!");fetchAll()};
+  const imgDel=async eid=>{await sb.upd("events",{img_data:"",img_url:""},`id=eq.${eid}`);toast("삭제");fetchAll()};
+  const saveCt=async f=>{if(!f.name.trim()){toast("이름 필수");return}sSn(f.name.trim());await sb.ups("contacts",{id:f.id||uid(),name:f.name.trim(),phone:f.phone?.trim()||"",address:f.address?.trim()||"",updated_at:new Date().toISOString(),created_at:f.created_at||new Date().toISOString()});toast("저장!");fetchAll()};
+  const delCt=async id=>{if(!ia){toast("관리자만 삭제 가능");return}await sb.del("contacts",`id=eq.${id}`);toast("삭제");fetchAll()};
+  const pinAuth=async()=>{if(!ap){if(pi.length>=4){await sb.upd("app_settings",{value:pi},`key=eq.admin_pin`);sAp(pi);sIa(true);sSPM(false);sPi("");toast("PIN 설정!")}else toast("4자리 이상")}else if(pi===ap){sIa(true);sSPM(false);sPi("");toast("관리자 ON")}else toast("PIN 불일치")};
+  const pinChg=async np=>{if(np.length>=4){await sb.upd("app_settings",{value:np},`key=eq.admin_pin`);sAp(np);sSPC(false);toast("PIN 변경!")}else toast("4자리 이상")};
+  const share=async(ti,tx)=>{const d={title:ti||"학성고 33기 동문회 캘린더",text:tx||"학성고 33기 동문회 모임 일정을 확인하세요!",url:location.href};try{if(navigator.share)await navigator.share(d);else{await navigator.clipboard.writeText(`${d.text}\n${d.url}`);toast("링크 복사!")}}catch{try{await navigator.clipboard.writeText(`${d.text}\n${d.url}`);toast("링크 복사!")}catch{toast("공유 실패")}}};
+  const csvEv=e=>{const rs=rv.filter(r=>r.event_id===e.id);const d="\uFEFF이름,상태,등록시간\n"+rs.map(p=>`${p.name},${p.status==="yes"?"참석":"불참"},${new Date(p.created_at).toLocaleString("ko-KR")}`).join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([d],{type:"text/csv;charset=utf-8"}));a.download=`${e.title}_참석명단.csv`;a.click()};
+  const csvCt=()=>{const d="\uFEFF이름,연락처,주소,등록일\n"+ct.map(c=>`${c.name},${c.phone},${c.address},${new Date(c.created_at).toLocaleDateString("ko-KR")}`).join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([d],{type:"text/csv;charset=utf-8"}));a.download="학성고33기_주소록.csv";a.click()};
+
+  // ── 스타일 ──
+  const S={
+    w:{maxWidth:480,margin:"0 auto",minHeight:"100vh",background:t.bg,color:t.tx,position:"relative",paddingBottom:80,transition:"background .3s,color .3s"},
+    hd:{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 14px",borderBottom:`1px solid ${t.bd}`,background:t.sf,position:"sticky",top:0,zIndex:100,transition:"background .3s"},
+    sc:{padding:"0 16px"},
+    cd:{background:t.cd,border:`1px solid ${t.cb}`,borderRadius:12,padding:16,marginBottom:12,transition:"all .25s"},
+    bt:{padding:"8px 16px",borderRadius:8,border:"none",fontSize:14,fontWeight:600,cursor:"pointer",transition:"all .15s"},
+    bp:{background:t.p,color:"#fff"},bd2:{background:t.dn,color:"#fff"},bs:{background:t.sc,color:"#fff"},
+    bg:{background:"transparent",color:t.ts,border:`1px solid ${t.bd}`},
+    ip:{width:"100%",padding:"10px 12px",borderRadius:8,border:`1px solid ${t.bd}`,background:t.ib,color:t.tx,fontSize:14,outline:"none",boxSizing:"border-box"},
+    ba:(c,b)=>({display:"inline-block",padding:"2px 8px",borderRadius:20,fontSize:12,fontWeight:600,color:c,background:b,marginRight:6}),
+    av:nm=>{const c=["#3b82f6","#ef4444","#22c55e","#f59e0b","#8b5cf6","#ec4899","#14b8a6","#f97316"];return{width:28,height:28,borderRadius:"50%",background:c[(nm||"?").charCodeAt(0)%c.length],display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:"#fff",flexShrink:0}},
+    mo:{position:"fixed",inset:0,background:t.mb,display:"flex",alignItems:"center",justifyContent:"center",zIndex:200,padding:20},
+    mc:{background:t.sf,borderRadius:16,padding:24,width:"100%",maxWidth:400,maxHeight:"90vh",overflow:"auto",animation:"mScale .25s ease-out"},
+    nb:a=>({background:a?t.p:"transparent",color:a?"#fff":t.tm,border:"none",fontSize:11,fontWeight:600,padding:"4px 8px",borderRadius:6,cursor:"pointer",transition:"all .2s"}),
+  };
+
+  if(ld)return React.createElement("div",{style:{...S.w,display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh"}},React.createElement("div",{style:{textAlign:"center"}},React.createElement("div",{className:"m-spin",style:{width:40,height:40,border:`4px solid ${t.bd}`,borderTop:`4px solid ${t.p}`,borderRadius:"50%",margin:"0 auto 16px"}}),React.createElement("div",{style:{fontSize:15,color:t.ts}},"데이터 불러오는 중...")));
+
+  // ── 댓글 ──
+  function Cmts({tp,tid}){
+    const[nm,sNm]=useState(sn);const[tx,sTx]=useState("");
+    const cs=cm.filter(c=>c.target_type===tp&&c.target_id===tid);
+    return React.createElement("div",{style:{borderTop:`1px solid ${t.bd}`,paddingTop:12,marginTop:8}},
+      React.createElement("div",{style:{fontSize:13,fontWeight:600,marginBottom:8}},`💬 댓글 (${cs.length})`),
+      cs.map(c=>React.createElement("div",{key:c.id,className:"m-fade",style:{display:"flex",gap:8,marginBottom:10}},
+        React.createElement("div",{style:S.av(c.name)},c.name[0]),
+        React.createElement("div",{style:{flex:1,minWidth:0}},
+          React.createElement("div",{style:{display:"flex",alignItems:"center",gap:6}},
+            React.createElement("span",{style:{fontWeight:600,fontSize:13}},c.name),
+            React.createElement("span",{style:{fontSize:11,color:t.tm}},relT(c.created_at)),
+            ia&&React.createElement("button",{onClick:()=>delCmt(c.id),style:{background:"none",border:"none",color:t.dn,fontSize:11,cursor:"pointer",marginLeft:"auto"}},"삭제")),
+          React.createElement("p",{style:{fontSize:13,color:t.ts,margin:"2px 0 0",lineHeight:1.5,wordBreak:"break-word"}},c.text)))),
+      React.createElement("div",{style:{display:"flex",gap:6,flexWrap:"wrap"}},
+        React.createElement("input",{value:nm,onChange:e=>sNm(e.target.value),placeholder:"이름",style:{...S.ip,width:80,flex:"0 0 80px"}}),
+        React.createElement("input",{value:tx,onChange:e=>sTx(e.target.value),placeholder:"댓글...",style:{...S.ip,flex:1,minWidth:100},onKeyDown:e=>{if(e.key==="Enter"){addCmt(tp,tid,nm,tx);sTx("")}}}),
+        React.createElement("button",{className:"m-btn",onClick:()=>{addCmt(tp,tid,nm,tx);sTx("")},style:{...S.bt,...S.bp,fontSize:12,whiteSpace:"nowrap"}},"등록")));
+  }
+
+  // ── 이벤트 카드 ──
+  function EvCard({e}){
+    const dd=dDB(e.date);const yc=rv.filter(r=>r.event_id===e.id&&r.status==="yes").length;const dl=e.deadline&&new Date(e.deadline)<new Date(td);
+    return React.createElement("div",{className:"m-card m-fade",onClick:()=>nav("detail",e.id),style:{...S.cd,cursor:"pointer",padding:14,display:"flex",alignItems:"center",gap:12}},
+      React.createElement("div",{style:{width:44,height:44,borderRadius:10,background:`${t.p}20`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",flexShrink:0}},
+        React.createElement("div",{style:{fontSize:11,color:t.p,fontWeight:700}},new Date(e.date).getMonth()+1+"월"),
+        React.createElement("div",{style:{fontSize:16,fontWeight:800}},new Date(e.date).getDate())),
+      React.createElement("div",{style:{flex:1,minWidth:0}},
+        React.createElement("div",{style:{fontWeight:600,fontSize:14,marginBottom:3,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},e.title),
+        React.createElement("div",{style:{fontSize:12,color:t.tm}},`${fmtT(e.time)} · ${e.location||"장소 미정"} · ${yc}/${e.max_people||"∞"}명`)),
+      React.createElement("div",{style:{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4,flexShrink:0}},
+        React.createElement("span",{style:S.ba(dd.c,dd.b)},dd.t),
+        dl?React.createElement("span",{style:S.ba("#f59e0b","#f59e0b20")},"마감"):yc>=(e.max_people||999)?React.createElement("span",{style:S.ba("#ef4444","#ef444420")},"정원마감"):React.createElement("span",{style:S.ba("#22c55e","#22c55e20")},"모집중")));
+  }
+
+  // ── 캘린더 뷰 ──
+  function CalV(){
+    const dn=["일","월","화","수","목","금","토"];
+    const pM=()=>sCM(p=>p.m===0?{y:p.y-1,m:11}:{...p,m:p.m-1});
+    const nM=()=>sCM(p=>p.m===11?{y:p.y+1,m:0}:{...p,m:p.m+1});
+    const [me,sMe]=useState(false);const[mt,sMt]=useState(curMemo?.content||"");
+    useEffect(()=>{sMt(curMemo?.content||"");sMe(false)},[mk]);
+
+    return React.createElement("div",{className:"m-slide"},
+      // 알림
+      sA&&lg.length?React.createElement("div",{className:"m-fade",style:{...S.sc,paddingTop:12}},React.createElement("div",{style:{background:dk?"#1e3a5f":"#eff6ff",border:`1px solid ${dk?"#2563eb40":"#bfdbfe"}`,borderRadius:8,padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:13}},React.createElement("span",null,"🔔 ",lg[0]?.message," ",React.createElement("span",{style:{color:t.tm,marginLeft:6}},relT(lg[0]?.created_at))),React.createElement("button",{onClick:()=>sSA(false),style:{background:"none",border:"none",color:t.tm,cursor:"pointer",fontSize:14}},"✕"))):null,
+      // 공지
+      (nt.length>0||ia)?React.createElement("div",{style:{...S.sc,paddingTop:12}},
+        React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}},React.createElement("span",{style:{fontSize:14,fontWeight:600}},`📌 공지 (${nt.length}/3)`),ia&&nt.length<3?React.createElement("button",{className:"m-btn",onClick:()=>sEN({id:uid(),title:"",content:""}),style:{...S.bt,...S.bp,fontSize:12,padding:"4px 10px"}},"+공지"):null),
+        nt.map((n,i)=>{const nc=cm.filter(c=>c.target_type==="notice"&&c.target_id===n.id);return React.createElement("div",{key:n.id,className:"m-fade",style:{...S.cd,padding:0,marginBottom:8}},React.createElement("div",{onClick:()=>sSN(sN===i?-1:i),style:{padding:"12px 14px",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between"}},React.createElement("span",{style:{fontWeight:600,fontSize:14}},n.title),React.createElement("span",{style:{color:t.tm,fontSize:13}},nc.length>0?`💬${nc.length} `:"",sN===i?"▲":"▼")),sN===i?React.createElement("div",{className:"m-fade",style:{padding:"0 14px 14px",borderTop:`1px solid ${t.bd}`}},React.createElement("p",{style:{fontSize:14,lineHeight:1.7,whiteSpace:"pre-wrap",margin:"12px 0",color:t.ts}},n.content),ia?React.createElement("div",{style:{display:"flex",gap:8,marginBottom:12}},React.createElement("button",{className:"m-btn",onClick:()=>sEN(n),style:{...S.bt,...S.bg,fontSize:12,padding:"4px 10px"}},"수정"),React.createElement("button",{className:"m-btn",onClick:()=>{if(confirm("삭제?"))delNt(n.id)},style:{...S.bt,...S.bd2,fontSize:12,padding:"4px 10px"}},"삭제")):null,React.createElement(Cmts,{tp:"notice",tid:n.id})):null)})):null,
+      // 메모
+      (curMemo||ia)?React.createElement("div",{style:{...S.sc,paddingTop:8}},React.createElement("div",{className:"m-fade",style:{...S.cd,padding:12}},React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}},React.createElement("span",{style:{fontSize:14,fontWeight:600}},`📋 ${cM.m+1}월 메모`),ia&&!me?React.createElement("button",{className:"m-btn",onClick:()=>sMe(true),style:{...S.bt,...S.bg,fontSize:12,padding:"3px 8px"}},curMemo?"수정":"작성"):null),me?React.createElement("div",null,React.createElement("textarea",{value:mt,onChange:e=>sMt(e.target.value),style:{...S.ip,minHeight:80,resize:"vertical"},placeholder:"메모..."}),React.createElement("div",{style:{display:"flex",gap:8,marginTop:8,justifyContent:"flex-end"}},React.createElement("button",{className:"m-btn",onClick:()=>{sMe(false);sMt(curMemo?.content||"")},style:{...S.bt,...S.bg,fontSize:12}},"취소"),React.createElement("button",{className:"m-btn",onClick:()=>{saveMemo(mt);sMe(false)},style:{...S.bt,...S.bp,fontSize:12}},"저장"))):curMemo?React.createElement("p",{style:{fontSize:13,lineHeight:1.7,color:t.ts,margin:0,whiteSpace:"pre-wrap"}},curMemo.content):null)):null,
+      // 달력 네비
+      React.createElement("div",{style:{...S.sc,paddingTop:16,display:"flex",alignItems:"center",justifyContent:"space-between"}},
+        React.createElement("button",{className:"m-btn",onClick:pM,style:{...S.bt,...S.bg,fontSize:18,padding:"4px 12px"}},"‹"),
+        React.createElement("div",{style:{fontSize:18,fontWeight:700}},`${cM.y}년 ${cM.m+1}월`),
+        React.createElement("div",{style:{display:"flex",gap:6}},React.createElement("button",{className:"m-btn",onClick:()=>{const n=new Date;sCM({y:n.getFullYear(),m:n.getMonth()})},style:{...S.bt,...S.bg,fontSize:12,padding:"4px 10px"}},"오늘"),React.createElement("button",{className:"m-btn",onClick:nM,style:{...S.bt,...S.bg,fontSize:18,padding:"4px 12px"}},"›"))),
+      // 그리드
+      React.createElement("div",{style:{...S.sc,paddingTop:12}},React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:1}},
+        dn.map((d,i)=>React.createElement("div",{key:d,style:{textAlign:"center",fontSize:12,fontWeight:600,padding:"8px 0",color:i===0?t.su:i===6?t.sa:t.tm}},d)),
+        cDays.map((day,idx)=>{if(!day)return React.createElement("div",{key:`e${idx}`});const ds=`${cM.y}-${pad(cM.m+1)}-${pad(day)}`;const dow=new Date(cM.y,cM.m,day).getDay();const isT=ds===td;const de=ev.filter(e=>e.date===ds);const dd=ev.filter(e=>e.deadline===ds);
+          return React.createElement("div",{key:day,onClick:()=>{if(de.length)nav("detail",de[0].id)},style:{minHeight:52,padding:3,borderRadius:8,background:isT?`${t.td}20`:"transparent",border:isT?`2px solid ${t.td}`:"1px solid transparent",cursor:de.length?"pointer":"default"}},
+            React.createElement("div",{style:{fontSize:13,fontWeight:isT?700:400,color:isT?t.td:dow===0?t.su:dow===6?t.sa:t.tx,textAlign:"center",marginBottom:1}},day),
+            de.map(e=>React.createElement("div",{key:e.id,style:{fontSize:9,background:t.p,color:"#fff",borderRadius:3,padding:"1px 3px",marginBottom:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",textAlign:"center"}},e.title.length>5?e.title.slice(0,5)+"..":e.title)),
+            dd.map(e=>React.createElement("div",{key:`d${e.id}`,style:{fontSize:9,background:t.ac,color:"#000",borderRadius:3,padding:"1px 3px",textAlign:"center",fontWeight:700}},"[마감]")))}))),
+      // 관리자 버튼
+      ia?React.createElement("div",{style:{...S.sc,paddingTop:12}},React.createElement("button",{className:"m-btn",onClick:()=>sEE({id:uid(),title:"",date:td,time:"19:00",location:"",description:"",img_data:"",img_url:"",deadline:"",max_people:30}),style:{...S.bt,...S.bp,width:"100%",padding:12,fontSize:15,borderRadius:12}},"+새 이벤트")):null,
+      // 다가오는 일정
+      upEv.length>0?React.createElement("div",{style:{...S.sc,paddingTop:20,paddingBottom:10}},React.createElement("div",{style:{fontSize:15,fontWeight:700,marginBottom:12}},"다가오는 일정"),upEv.map(e=>React.createElement(EvCard,{key:e.id,e}))):null);
+  }
+
+  // ── 목록 뷰 ──
+  function ListV(){
+    const up=[...ev].filter(e=>e.date>=td).sort((a,b)=>a.date.localeCompare(b.date));
+    const pa=[...ev].filter(e=>e.date<td).sort((a,b)=>b.date.localeCompare(a.date));
+    return React.createElement("div",{className:"m-slide"},
+      React.createElement("div",{style:{...S.sc,paddingTop:16}},React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}},
+        [{l:"전체",v:stats.tt,c:t.p},{l:"예정",v:stats.up,c:t.ac},{l:"참석",v:stats.ty,c:t.sc},{l:"불참",v:stats.tn,c:t.dn}].map(s=>React.createElement("div",{key:s.l,className:"m-fade",style:{background:t.cd,border:`1px solid ${t.cb}`,borderRadius:10,padding:"10px 8px",textAlign:"center"}},React.createElement("div",{style:{fontSize:20,fontWeight:800,color:s.c}},s.v),React.createElement("div",{style:{fontSize:11,color:t.tm,marginTop:2}},s.l))))),
+      React.createElement("div",{style:{...S.sc,paddingTop:20}},React.createElement("div",{style:{fontSize:15,fontWeight:700,marginBottom:10}},`다가오는 일정 (${up.length})`),!up.length?React.createElement("div",{style:{color:t.tm,fontSize:14,padding:20,textAlign:"center"}},"예정 없음"):null,up.map(e=>React.createElement(EvCard,{key:e.id,e}))),
+      pa.length>0?React.createElement("div",{style:{...S.sc,paddingTop:16,paddingBottom:20}},React.createElement("div",{style:{fontSize:15,fontWeight:700,marginBottom:10,color:t.tm}},"지난 일정"),pa.map(e=>React.createElement("div",{key:e.id,style:{opacity:.6}},React.createElement(EvCard,{e})))):null);
+  }
+
+  // ── 상세 뷰 ──
+  function DetV(){
+    const[rn,sRn]=useState(sn);const fR=useRef(null);const e=selEv;
+    if(!e)return React.createElement("div",{className:"m-fade",style:{...S.sc,paddingTop:40,textAlign:"center"}},React.createElement("p",{style:{color:t.tm}},"일정 없음"),React.createElement("button",{className:"m-btn",onClick:()=>nav("calendar"),style:{...S.bt,...S.bp,marginTop:12}},"캘린더로"));
+    const dd=dDB(e.date);const yc=e.parts.filter(p=>p.status==="yes").length;const nc=e.parts.filter(p=>p.status==="no").length;const dl=e.deadline&&new Date(e.deadline)<new Date(td);const full=e.max_people&&yc>=e.max_people;const img=e.img_data||e.img_url;
+    return React.createElement("div",{className:"m-slide"},
+      React.createElement("div",{style:{...S.sc,paddingTop:12,display:"flex",justifyContent:"space-between"}},React.createElement("button",{className:"m-btn",onClick:()=>nav(pv),style:{...S.bt,...S.bg,fontSize:14}},"← 돌아가기"),React.createElement("button",{className:"m-btn",onClick:()=>{share(e.title,`📅 ${e.title}\n📆 ${fmtD(e.date)} ${fmtT(e.time)}\n📍 ${e.location||"장소 미정"}`)},style:{...S.bt,...S.bg,fontSize:13}},"📤 공유")),
+      img?React.createElement("div",{style:{...S.sc,paddingTop:12,position:"relative"}},React.createElement("img",{src:img,style:{width:"100%",borderRadius:12,maxHeight:280,objectFit:"cover"}}),ia?React.createElement("button",{onClick:()=>imgDel(e.id),style:{position:"absolute",top:20,right:24,background:"rgba(0,0,0,.6)",border:"none",color:"#fff",width:28,height:28,borderRadius:"50%",cursor:"pointer"}},"✕"):null):ia?React.createElement("div",{style:{...S.sc,paddingTop:12}},React.createElement("input",{ref:fR,type:"file",accept:"image/*",style:{display:"none"},onChange:ev2=>{if(ev2.target.files[0])imgUp(e.id,ev2.target.files[0])}}),React.createElement("button",{className:"m-btn",onClick:()=>fR.current?.click(),style:{...S.bt,...S.bg,width:"100%",padding:16,border:`2px dashed ${t.bd}`}},"📷 이미지 업로드")):null,
+      React.createElement("div",{className:"m-fade",style:{...S.sc,paddingTop:16}},
+        React.createElement("h2",{style:{fontSize:22,fontWeight:800,margin:"0 0 12px",lineHeight:1.3}},e.title),
+        React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:6,marginBottom:16}},dl?React.createElement("span",{style:S.ba("#f59e0b","#f59e0b20")},"마감"):full?React.createElement("span",{style:S.ba("#ef4444","#ef444420")},"정원마감"):React.createElement("span",{style:S.ba("#22c55e","#22c55e20")},"모집중"),React.createElement("span",{style:S.ba(t.p,`${t.p}20`)},`${yc}/${e.max_people||"∞"}명`),React.createElement("span",{style:S.ba(dd.c,dd.b)},dd.t)),
+        React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:8,marginBottom:16}},React.createElement("div",{style:{fontSize:14,color:t.ts}},`📅 ${fmtD(e.date)} ${fmtT(e.time)}`),e.location?React.createElement("div",{style:{fontSize:14,color:t.ts}},`📍 ${e.location}`):null,e.deadline?React.createElement("div",{style:{fontSize:14,color:t.ts}},`⏰ 마감: ${fmtD(e.deadline)}`):null),
+        e.description?React.createElement("div",{style:{...S.cd,padding:14}},React.createElement("p",{style:{fontSize:14,lineHeight:1.8,whiteSpace:"pre-wrap",margin:0,color:t.ts}},e.description)):null),
+      ia?React.createElement("div",{style:{...S.sc,paddingTop:12,display:"flex",gap:8}},React.createElement("button",{className:"m-btn",onClick:()=>sEE({...e}),style:{...S.bt,...S.bg,flex:1}},"✏️ 수정"),React.createElement("button",{className:"m-btn",onClick:()=>{if(confirm("삭제?"))delEv(e.id)},style:{...S.bt,...S.bd2,flex:1}},"🗑️ 삭제")):null,
+      React.createElement("div",{style:{...S.sc,paddingTop:8}},React.createElement("button",{className:"m-btn",onClick:()=>csvEv(e),style:{...S.bt,...S.bg,width:"100%",textAlign:"center"}},"📥 참석명단 CSV")),
+      React.createElement("div",{style:{...S.sc,paddingTop:20}},React.createElement("div",{style:{fontSize:15,fontWeight:700,marginBottom:12}},"참석 여부"),dl?React.createElement("div",{style:{...S.cd,textAlign:"center",color:t.ac,fontWeight:600}},"⏰ 등록 마감"):React.createElement("div",{style:{display:"flex",gap:8}},React.createElement("input",{value:rn,onChange:e2=>sRn(e2.target.value),placeholder:"이름",style:{...S.ip,flex:1}}),React.createElement("button",{className:"m-btn",onClick:()=>doRSVP(e.id,rn,"yes"),disabled:full,style:{...S.bt,...S.bs,opacity:full?.5:1,whiteSpace:"nowrap"}},"✓ 참석"),React.createElement("button",{className:"m-btn",onClick:()=>doRSVP(e.id,rn,"no"),style:{...S.bt,...S.bd2,whiteSpace:"nowrap"}},"✗ 불참"))),
+      React.createElement("div",{style:{...S.sc,paddingTop:16}},React.createElement("div",{style:{fontSize:15,fontWeight:700,marginBottom:12}},"참여 현황"),
+        React.createElement("div",{style:{marginBottom:12}},React.createElement("div",{style:{fontSize:13,color:t.sc,fontWeight:600,marginBottom:8}},`참석 (${yc})`),React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:6}},e.parts.filter(p=>p.status==="yes").map(p=>React.createElement("div",{key:p.name,className:"m-fade",style:{display:"flex",alignItems:"center",gap:5,background:`${t.sc}15`,padding:"4px 10px",borderRadius:20}},React.createElement("div",{style:{...S.av(p.name),width:22,height:22,fontSize:10}},p.name[0]),React.createElement("span",{style:{fontSize:13}},p.name))),!yc?React.createElement("span",{style:{fontSize:13,color:t.tm}},"아직 없음"):null)),
+        React.createElement("div",null,React.createElement("div",{style:{fontSize:13,color:t.dn,fontWeight:600,marginBottom:8}},`불참 (${nc})`),React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:6}},e.parts.filter(p=>p.status==="no").map(p=>React.createElement("div",{key:p.name,className:"m-fade",style:{display:"flex",alignItems:"center",gap:5,background:`${t.dn}15`,padding:"4px 10px",borderRadius:20}},React.createElement("div",{style:{...S.av(p.name),width:22,height:22,fontSize:10}},p.name[0]),React.createElement("span",{style:{fontSize:13}},p.name))),!nc?React.createElement("span",{style:{fontSize:13,color:t.tm}},"-"):null))),
+      React.createElement("div",{style:{...S.sc,paddingTop:20,paddingBottom:20}},React.createElement(Cmts,{tp:"event",tid:e.id})));
+  }
+
+  // ── 검색 뷰 ──
+  function SrchV(){return React.createElement("div",{className:"m-slide",style:{...S.sc,paddingTop:16}},React.createElement("input",{value:sq,onChange:e=>sSq(e.target.value),placeholder:"일정, 장소, 공지 검색...",style:{...S.ip,fontSize:16,padding:"12px 16px",borderRadius:12,marginBottom:16},autoFocus:true}),sq.trim()?React.createElement("div",null,sRes.e.length>0?React.createElement("div",{style:{marginBottom:16}},React.createElement("div",{style:{fontSize:14,fontWeight:700,color:t.tm,marginBottom:8}},`일정 (${sRes.e.length})`),sRes.e.map(e=>React.createElement(EvCard,{key:e.id,e}))):null,sRes.n.length>0?React.createElement("div",null,React.createElement("div",{style:{fontSize:14,fontWeight:700,color:t.tm,marginBottom:8}},`공지 (${sRes.n.length})`),sRes.n.map(n=>React.createElement("div",{key:n.id,className:"m-fade",style:{...S.cd,padding:14}},React.createElement("div",{style:{fontWeight:600,fontSize:14}},n.title),React.createElement("p",{style:{fontSize:13,color:t.ts,margin:"6px 0 0",lineHeight:1.5}},n.content?.slice(0,100)+"...")))):null,!sRes.e.length&&!sRes.n.length?React.createElement("div",{style:{textAlign:"center",color:t.tm,padding:40}},"검색 결과 없음"):null):null)}
+
+  // ── 주소록 뷰 ──
+  function CtV(){
+    const[nm,sNm]=useState(sn);const[ph,sPh]=useState("");const[ad,sAd]=useState("");const[ei,sEi]=useState(null);const[so,sSo]=useState("name");
+    const sorted=useMemo(()=>[...ct].sort((a,b)=>{if(so==="name")return(a.name||"").localeCompare(b.name||"","ko");if(so==="address")return(a.address||"").localeCompare(b.address||"","ko");return new Date(b.created_at)-new Date(a.created_at)}),[ct,so]);
+    const doSave=()=>{saveCt({id:ei||uid(),name:nm.trim(),phone:ph.trim(),address:ad.trim(),created_at:ei?ct.find(c=>c.id===ei)?.created_at:undefined});sNm("");sPh("");sAd("");sEi(null)};
+    return React.createElement("div",{className:"m-slide"},React.createElement("div",{style:{...S.sc,paddingTop:16}},
+      React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}},React.createElement("div",{style:{fontSize:16,fontWeight:700}},`📒 동문 주소록 (${ct.length}명)`),ct.length>0?React.createElement("button",{className:"m-btn",onClick:csvCt,style:{...S.bt,...S.bg,fontSize:12,padding:"4px 10px"}},"📥 CSV"):null),
+      React.createElement("div",{className:"m-fade",style:{...S.cd,padding:16}},
+        React.createElement("div",{style:{fontSize:14,fontWeight:600,marginBottom:12,color:t.p}},ei?"✏️ 수정":"✏️ 내 정보 등록"),
+        React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:10}},
+          React.createElement("input",{value:nm,onChange:e=>sNm(e.target.value),placeholder:"이름 *",style:S.ip}),
+          React.createElement("input",{value:ph,onChange:e=>sPh(e.target.value),placeholder:"연락처 (010-0000-0000)",style:S.ip}),
+          React.createElement("input",{value:ad,onChange:e=>sAd(e.target.value),placeholder:"주소 (시·동까지)",style:S.ip,onKeyDown:e=>{if(e.key==="Enter")doSave()}}),
+          React.createElement("div",{style:{display:"flex",gap:8}},ei?React.createElement("button",{className:"m-btn",onClick:()=>{sEi(null);sNm("");sPh("");sAd("")},style:{...S.bt,...S.bg,flex:1}},"취소"):null,React.createElement("button",{className:"m-btn",onClick:doSave,style:{...S.bt,...S.bp,flex:1,padding:10}},ei?"수정 완료":"등록")))),
+      ct.length>0?React.createElement("div",{style:{display:"flex",gap:6,marginTop:12,marginBottom:8}},[{k:"name",l:"이름순"},{k:"address",l:"지역순"},{k:"recent",l:"최신순"}].map(s=>React.createElement("button",{key:s.k,className:"m-btn",onClick:()=>sSo(s.k),style:{...S.bt,fontSize:12,padding:"4px 10px",background:so===s.k?t.p:"transparent",color:so===s.k?"#fff":t.tm,border:`1px solid ${so===s.k?t.p:t.bd}`}},s.l))):null,
+      sorted.map(c=>React.createElement("div",{key:c.id,className:"m-fade",style:{...S.cd,padding:12,display:"flex",alignItems:"center",gap:10,marginBottom:8}},
+        React.createElement("div",{style:S.av(c.name)},c.name[0]),
+        React.createElement("div",{style:{flex:1,minWidth:0}},React.createElement("div",{style:{fontWeight:600,fontSize:14}},c.name),c.phone?React.createElement("div",{style:{fontSize:12,color:t.tm,marginTop:2}},`📱 ${c.phone}`):null,c.address?React.createElement("div",{style:{fontSize:12,color:t.tm,marginTop:1}},`📍 ${c.address}`):null),
+        React.createElement("div",{style:{display:"flex",gap:4,flexShrink:0}},React.createElement("button",{className:"m-btn",onClick:()=>{sNm(c.name);sPh(c.phone);sAd(c.address);sEi(c.id)},style:{background:"none",border:"none",color:t.tm,cursor:"pointer",fontSize:14,padding:4}},"✏️"),ia?React.createElement("button",{className:"m-btn",onClick:()=>{if(confirm(`${c.name} 삭제?`))delCt(c.id)},style:{background:"none",border:"none",color:t.dn,cursor:"pointer",fontSize:14,padding:4}},"🗑️"):null))),
+      !ct.length?React.createElement("div",{style:{textAlign:"center",padding:"30px 0",color:t.tm}},React.createElement("div",{style:{fontSize:32,marginBottom:8}},"📒"),React.createElement("div",{style:{fontSize:14}},"아직 등록된 동문 없음")):null));
+  }
+
+  // ── 모달: 이벤트 편집 ──
+  function EvModal(){const[f,sF]=useState(eE);if(!f)return null;const u=(k,v)=>sF(p=>({...p,[k]:v}));
+    return React.createElement("div",{style:S.mo,onClick:()=>sEE(null)},React.createElement("div",{style:S.mc,onClick:e=>e.stopPropagation()},
+      React.createElement("h3",{style:{margin:"0 0 16px",fontSize:18,fontWeight:700}},ev.find(e=>e.id===f.id)?"일정 수정":"새 일정"),
+      React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:12}},
+        React.createElement("div",null,React.createElement("label",{style:{fontSize:12,color:t.tm,display:"block",marginBottom:4}},"제목 *"),React.createElement("input",{value:f.title,onChange:e=>u("title",e.target.value),style:S.ip})),
+        React.createElement("div",{style:{display:"flex",gap:8}},React.createElement("div",{style:{flex:1}},React.createElement("label",{style:{fontSize:12,color:t.tm,display:"block",marginBottom:4}},"날짜 *"),React.createElement("input",{type:"date",value:f.date,onChange:e=>u("date",e.target.value),style:S.ip})),React.createElement("div",{style:{flex:1}},React.createElement("label",{style:{fontSize:12,color:t.tm,display:"block",marginBottom:4}},"시간"),React.createElement("input",{type:"time",value:f.time,onChange:e=>u("time",e.target.value),style:S.ip}))),
+        React.createElement("div",null,React.createElement("label",{style:{fontSize:12,color:t.tm,display:"block",marginBottom:4}},"장소"),React.createElement("input",{value:f.location,onChange:e=>u("location",e.target.value),style:S.ip})),
+        React.createElement("div",null,React.createElement("label",{style:{fontSize:12,color:t.tm,display:"block",marginBottom:4}},"내용"),React.createElement("textarea",{value:f.description,onChange:e=>u("description",e.target.value),style:{...S.ip,minHeight:80,resize:"vertical"}})),
+        React.createElement("div",{style:{display:"flex",gap:8}},React.createElement("div",{style:{flex:1}},React.createElement("label",{style:{fontSize:12,color:t.tm,display:"block",marginBottom:4}},"마감일"),React.createElement("input",{type:"date",value:f.deadline||"",onChange:e=>u("deadline",e.target.value),style:S.ip})),React.createElement("div",{style:{flex:1}},React.createElement("label",{style:{fontSize:12,color:t.tm,display:"block",marginBottom:4}},"최대인원"),React.createElement("input",{type:"number",value:f.max_people,onChange:e=>u("max_people",parseInt(e.target.value)||30),style:S.ip,min:1,max:999})))),
+      React.createElement("div",{style:{display:"flex",gap:8,marginTop:20,justifyContent:"flex-end"}},React.createElement("button",{className:"m-btn",onClick:()=>sEE(null),style:{...S.bt,...S.bg}},"취소"),React.createElement("button",{className:"m-btn",onClick:()=>{if(!f.title||!f.date){toast("제목/날짜 필수");return}saveEv(f)},style:{...S.bt,...S.bp}},"저장"))))}
+
+  // ── 모달: 공지 편집 ──
+  function NtModal(){const[f,sF]=useState(eN);if(!f)return null;
+    return React.createElement("div",{style:S.mo,onClick:()=>sEN(null)},React.createElement("div",{style:S.mc,onClick:e=>e.stopPropagation()},
+      React.createElement("h3",{style:{margin:"0 0 16px",fontSize:18,fontWeight:700}},"공지"),
+      React.createElement("input",{value:f.title,onChange:e=>sF({...f,title:e.target.value}),style:{...S.ip,marginBottom:12},placeholder:"제목"}),
+      React.createElement("textarea",{value:f.content,onChange:e=>sF({...f,content:e.target.value}),style:{...S.ip,minHeight:120,resize:"vertical"},placeholder:"내용"}),
+      React.createElement("div",{style:{display:"flex",gap:8,marginTop:16,justifyContent:"flex-end"}},React.createElement("button",{className:"m-btn",onClick:()=>sEN(null),style:{...S.bt,...S.bg}},"취소"),React.createElement("button",{className:"m-btn",onClick:()=>{if(!f.title){toast("제목 필수");return}saveNt(f)},style:{...S.bt,...S.bp}},"저장"))))}
+
+  // ── 모달: PIN ──
+  function PinM(){if(!sPM)return null;return React.createElement("div",{style:S.mo,onClick:()=>{sSPM(false);sPi("")}},React.createElement("div",{style:S.mc,onClick:e=>e.stopPropagation()},
+    React.createElement("h3",{style:{margin:"0 0 8px",fontSize:18,fontWeight:700}},ap?"🔒 관리자 인증":"🔐 PIN 설정"),
+    React.createElement("p",{style:{fontSize:13,color:t.tm,margin:"0 0 16px"}},ap?"PIN 입력":"4자리 이상 PIN 설정"),
+    React.createElement("input",{type:"password",value:pi,onChange:e=>sPi(e.target.value),onKeyDown:e=>{if(e.key==="Enter")pinAuth()},style:{...S.ip,fontSize:24,textAlign:"center",letterSpacing:10},placeholder:"****",autoFocus:true}),
+    React.createElement("div",{style:{display:"flex",gap:8,marginTop:16,justifyContent:"flex-end"}},React.createElement("button",{className:"m-btn",onClick:()=>{sSPM(false);sPi("")},style:{...S.bt,...S.bg}},"취소"),React.createElement("button",{className:"m-btn",onClick:pinAuth,style:{...S.bt,...S.bp}},ap?"인증":"설정"))))}
+
+  function PinC(){const[np,sNp]=useState("");if(!sPC)return null;return React.createElement("div",{style:S.mo,onClick:()=>sSPC(false)},React.createElement("div",{style:S.mc,onClick:e=>e.stopPropagation()},
+    React.createElement("h3",{style:{margin:"0 0 16px",fontSize:18,fontWeight:700}},"🔑 PIN 변경"),
+    React.createElement("input",{type:"password",value:np,onChange:e=>sNp(e.target.value),onKeyDown:e=>{if(e.key==="Enter")pinChg(np)},style:{...S.ip,fontSize:24,textAlign:"center",letterSpacing:10},placeholder:"새 PIN",autoFocus:true}),
+    React.createElement("div",{style:{display:"flex",gap:8,marginTop:16,justifyContent:"flex-end"}},React.createElement("button",{className:"m-btn",onClick:()=>sSPC(false),style:{...S.bt,...S.bg}},"취소"),React.createElement("button",{className:"m-btn",onClick:()=>pinChg(np),style:{...S.bt,...S.bp}},"변경"))))}
+
+  // ═══ 메인 렌더 ═══
+  return React.createElement("div",{style:S.w},
+    // 헤더
+    React.createElement("div",{style:S.hd},
+      React.createElement("div",{style:{display:"flex",alignItems:"center",gap:6}},
+        React.createElement("span",{style:{fontSize:16,fontWeight:800,letterSpacing:"-0.5px"}},"학성고 33기"),
+        React.createElement("button",{className:"m-btn",onClick:()=>sDk(!dk),style:{background:"none",border:"none",fontSize:14,cursor:"pointer",padding:"2px",color:t.tx}},dk?"☀️":"🌙"),
+        React.createElement("div",{style:{width:8,height:8,borderRadius:"50%",background:cn?"#22c55e":"#ef4444"},title:cn?"실시간":"연결 끊김"})),
+      React.createElement("div",{style:{display:"flex",gap:2,alignItems:"center"}},
+        React.createElement("button",{onClick:()=>nav("calendar"),style:S.nb(vw==="calendar"||vw==="detail")},"캘린더"),
+        React.createElement("button",{onClick:()=>nav("list"),style:S.nb(vw==="list")},"목록"),
+        React.createElement("button",{onClick:()=>nav("contacts"),style:S.nb(vw==="contacts")},"주소록"),
+        React.createElement("button",{onClick:()=>nav("search"),style:{...S.nb(vw==="search"),fontSize:13}},"🔍"),
+        React.createElement("button",{className:"m-btn",onClick:()=>share(),style:{background:"none",border:"none",fontSize:13,cursor:"pointer",padding:"2px 4px",color:t.tx}},"📤"),
+        ia?React.createElement("div",{style:{display:"flex",gap:1,alignItems:"center"}},
+          React.createElement("button",{onClick:()=>sSPC(true),style:{background:"none",border:"none",color:t.ac,fontSize:13,cursor:"pointer",padding:"2px"}},"🔓"),
+          React.createElement("button",{className:"m-btn",onClick:()=>{sIa(false);toast("잠금")},style:{...S.bt,fontSize:10,padding:"2px 6px",background:t.dn,color:"#fff"}},"잠금")):
+        React.createElement("button",{onClick:()=>sSPM(true),style:{background:"none",border:"none",fontSize:13,cursor:"pointer",padding:"2px 4px",color:t.tx}},"🔒"))),
+    // 콘텐츠
+    React.createElement("div",{key:vk},
+      vw==="calendar"?React.createElement(CalV,null):null,
+      vw==="list"?React.createElement(ListV,null):null,
+      vw==="detail"?React.createElement(DetV,null):null,
+      vw==="search"?React.createElement(SrchV,null):null,
+      vw==="contacts"?React.createElement(CtV,null):null),
+    // 모달
+    eE?React.createElement(EvModal,null):null,
+    eN?React.createElement(NtModal,null):null,
+    React.createElement(PinM,null),
+    React.createElement(PinC,null),
+    // 토스트
+    tt?React.createElement("div",{style:{position:"fixed",bottom:90,left:"50%",transform:"translateX(-50%)",background:"#1e293b",color:"#fff",padding:"10px 24px",borderRadius:24,fontSize:14,zIndex:999,boxShadow:"0 4px 20px rgba(0,0,0,.3)",whiteSpace:"nowrap",animation:"mToast 2.5s ease-in-out"}},tt):null,
+    // 푸터
+    React.createElement("div",{style:{textAlign:"center",padding:"20px 16px",fontSize:11,color:t.tm}},"학성고 33기 동문회 v4.0 · Supabase Realtime"));
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+</script>
+</body>
+</html>
